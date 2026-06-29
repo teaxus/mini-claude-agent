@@ -35,6 +35,9 @@ const PACKAGES_SRC = join(REPO_ROOT, "packages");
 // gui 用到的 @mca/* 包（与 electron.vite.config.mjs 的别名表一致；tools-rn 未被 GUI 使用）。
 const VENDORED_PACKAGES = ["core", "model-anthropic", "model-openai", "prompts", "tools-node"];
 const VENDOR_DIRNAME = "mca-packages"; // 目标目录内放置内联包的子目录名
+// 每个内联包的 tsconfig.json 都 `extends: "../../tsconfig.base.json"`；内联后该相对路径
+// 解析到目标项目根，故 vendor 模式需把仓库根的 base 配置一并拷到目标根（与 mca-packages/ 同级）。
+const TSCONFIG_BASE = "tsconfig.base.json";
 const MCAGENT_VERSION = "^0.1.0"; // sdk 模式下写入目标 package.json 的 mcagent 版本范围
 
 // ── 拷贝时跳过的体积/产物/锁文件。 ─────────────────────────────────────────────
@@ -165,6 +168,13 @@ function main(): void {
       copyTree(from, join(opts.target, VENDOR_DIRNAME, pkg), PKG_SKIP);
       console.log(`    ✓ @mca/${pkg}`);
     }
+    // 把仓库根的 tsconfig.base.json 一并拷到目标根：内联包 tsconfig 的
+    // `extends: "../../tsconfig.base.json"` 解析到这里。缺它则 electron-vite/esbuild
+    // 转译内联包源码时报 `failed to resolve "extends"`，bun run build 中断。
+    const baseFrom = join(REPO_ROOT, TSCONFIG_BASE);
+    if (!existsSync(baseFrom)) fail(`找不到 ${TSCONFIG_BASE}：${baseFrom}`);
+    cpSync(baseFrom, join(opts.target, TSCONFIG_BASE));
+    console.log(`    ✓ ${TSCONFIG_BASE}（供内联包 extends 解析）`);
     rewrite(viteConfig, [[ORIGINAL_PKG_ROOT, `const PKG_ROOT = resolve(__dirname, '${VENDOR_DIRNAME}')`]]);
   }
 
