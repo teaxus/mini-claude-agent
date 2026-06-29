@@ -86,10 +86,11 @@
 ```
 agent.run("帮我把 config.json 里的 port 改成 8080")
   └─ messages = [history..., {user: "帮我..."}]
-     loop（最多 maxSteps=50 步）:
+     loop（最多 maxSteps=500 步；maxSteps=-1 则无限，靠 signal 中断）:
        1. client.streamComplete / complete({ model, system, messages, tools })
        2. 模型回： [text "我先读一下"], [tool_use Read {file_path:"config.json"}]
-       3. 无 tool_use? → 触发 done 事件，return { text, messages, steps, usage }
+       3. 无 tool_use? → 触发 done 事件，return { ...steps, usage, stopReason:"done" }
+          （跑满 maxSteps 退出时同样 return，但 stopReason:"max_steps" 表示被截断）
           有 tool_use? → 对每个 tool_use 调 dispatchToolUse → 得到 tool_result
        4. messages.push({ role:"user", content:[tool_result...] })
        5. compactMessages(messages, maxContextChars)  // 上下文压缩
@@ -224,13 +225,13 @@ interface AgentConfig {
   model: string;                             // 必填
   tools: Tool[];                             // 必填
   systemPrompt?: string;                     // 缺省 MINIMAL_SYSTEM_PROMPT
-  maxSteps?: number;                         // 缺省 50
+  maxSteps?: number;                         // 缺省 500（防失控上限，触顶→"max_steps"）；-1=无上限，靠 signal 中断
   subagents?: Record<string, SubagentConfig>;// 子 agent 注册表（key 即 subagent_type）
   onEvent?: (e: AgentEvent) => void;
   maxContextChars?: number;                  // 缺省 600_000
 }
 
-interface RunResult { text: string; messages: Message[]; steps: number; usage: { inputTokens: number; outputTokens: number }; }
+interface RunResult { text: string; messages: Message[]; steps: number; usage: { inputTokens: number; outputTokens: number }; stopReason: "done" | "max_steps"; }
 interface Agent     { run(input: string, opts?: { signal?: AbortSignal; history?: Message[] }): Promise<RunResult>; }
 
 function createAgent(config: AgentConfig): Agent;
@@ -836,12 +837,12 @@ packages:
 canonical_assembly: |
   const client = createAnthropicModel({ apiKey });          // 或 createOpenAICompatModel({ apiKey, baseUrl })
   const agent  = createAgent({ client, model, systemPrompt: DEFAULT_SYSTEM_PROMPT, tools: nodeTools, onEvent });
-  const { text, messages, steps, usage } = await agent.run(input, { history, signal });
+  const { text, messages, steps, usage, stopReason } = await agent.run(input, { history, signal });
 
 agent_events: [assistant, text_delta, tool_use, tool_result, done]
 model_client_contract: { required: complete(req), optional: streamComplete(req, onText) }  # 有 streamComplete 则优先用
 run_opts: { signal?: AbortSignal, history?: Message[] }   # 多轮把上一轮 run 返回的 messages 传回来
-defaults: { maxSteps: 50, maxContextChars: 600000 }
+defaults: { maxSteps: 500, maxContextChars: 600000 }   # 触顶 → stopReason="max_steps"（否则 "done"）；maxSteps=-1 关闭上限，靠 signal 中断
 
 multi_agent:
   builtin:  createAgent({ tools: [createTaskTool()], subagents: { "domain-a": {tools, systemPrompt}, "domain-b": {...} } })  # 模型用 Task 派活

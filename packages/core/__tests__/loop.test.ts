@@ -78,6 +78,7 @@ describe("createAgent main loop", () => {
     // Loop ran exactly two model turns and finished cleanly.
     expect(result.steps).toBe(2);
     expect(result.text).toBe("all done");
+    expect(result.stopReason).toBe("done");
 
     // Tool result was fed back as a user message.
     const toolResultMsg = result.messages.find(
@@ -187,6 +188,77 @@ describe("createAgent main loop", () => {
       .flatMap((m) => m.content)
       .find((b) => b.type === "tool_result");
     expect(trBlock).toMatchObject({ is_error: true });
+  });
+
+  test("stops with stopReason 'max_steps' when the step ceiling is hit", async () => {
+    // The model wants to call a tool on every turn, so it never self-terminates;
+    // only the maxSteps ceiling can end the loop.
+    const client = new MockModelClient([
+      { content: [{ type: "tool_use", id: "tu_1", name: "noop", input: {} }], stopReason: "tool_use" },
+      { content: [{ type: "tool_use", id: "tu_2", name: "noop", input: {} }], stopReason: "tool_use" },
+    ]);
+
+    const noop = defineTool({
+      name: "noop",
+      description: "does nothing",
+      inputSchema: { type: "object", properties: {} },
+    }).implement(() => "ok");
+
+    const agent = createAgent({ client, model: "mock-model", tools: [noop], maxSteps: 2 });
+    const result = await agent.run("loop forever");
+
+    // Ran right up to the ceiling and reported truncation, not completion.
+    expect(result.steps).toBe(2);
+    expect(result.stopReason).toBe("max_steps");
+  });
+
+  test("a run truncated by max_steps can be resumed via opts.history", async () => {
+    // Turn 1 hits the ceiling (maxSteps: 1) mid-tool-loop; turn 2 resumes from
+    // the returned messages and finishes cleanly.
+    const client = new MockModelClient([
+      { content: [{ type: "tool_use", id: "tu_1", name: "noop", input: {} }], stopReason: "tool_use" },
+      { content: [{ type: "text", text: "finished" }], stopReason: "end_turn" },
+    ]);
+
+    const noop = defineTool({
+      name: "noop",
+      description: "does nothing",
+      inputSchema: { type: "object", properties: {} },
+    }).implement(() => "ok");
+
+    const agent = createAgent({ client, model: "mock-model", tools: [noop], maxSteps: 1 });
+
+    const first = await agent.run("start");
+    expect(first.stopReason).toBe("max_steps");
+
+    const second = await agent.run("Continue.", { history: first.messages });
+    expect(second.stopReason).toBe("done");
+    expect(second.text).toBe("finished");
+  });
+
+  test("maxSteps: -1 disables the ceiling and runs until the model stops", async () => {
+    // Three tool turns then a plain-text finish. A positive cap below 4 would
+    // truncate; -1 must let every turn through and end with a natural "done".
+    // (It also proves -1 does NOT bail out immediately, which the old
+    // `steps < maxSteps` condition would have done.)
+    const client = new MockModelClient([
+      { content: [{ type: "tool_use", id: "t1", name: "noop", input: {} }], stopReason: "tool_use" },
+      { content: [{ type: "tool_use", id: "t2", name: "noop", input: {} }], stopReason: "tool_use" },
+      { content: [{ type: "tool_use", id: "t3", name: "noop", input: {} }], stopReason: "tool_use" },
+      { content: [{ type: "text", text: "all done" }], stopReason: "end_turn" },
+    ]);
+
+    const noop = defineTool({
+      name: "noop",
+      description: "does nothing",
+      inputSchema: { type: "object", properties: {} },
+    }).implement(() => "ok");
+
+    const agent = createAgent({ client, model: "mock-model", tools: [noop], maxSteps: -1 });
+    const result = await agent.run("run unbounded");
+
+    expect(result.steps).toBe(4);
+    expect(result.stopReason).toBe("done");
   });
 });
 

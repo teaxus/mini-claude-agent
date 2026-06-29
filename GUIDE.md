@@ -42,7 +42,7 @@ loop (最多 maxSteps 次):
 
 就这么多。**「模型决定调哪个工具，框架负责执行工具并把结果喂回去，直到模型给出纯文字答复」**——这就是 agent 的全部。
 
-- **循环**：`createAgent.ts` 里的 `while (steps < maxSteps)`。
+- **循环**：`createAgent.ts` 里的 `while (maxSteps < 0 || steps < maxSteps)`（`maxSteps < 0` 即无限循环，只能靠 `signal` 中断）。
 - **提示词**：`system` 字符串，由你传入（或用 `@mca/prompts` 的默认值）。
 - **模型**：一个实现了 `ModelClient` 接口的对象（`@mca/model-anthropic` 提供 Claude 实现，你也可以自己 mock）。
 
@@ -653,7 +653,7 @@ interface AgentConfig {
   model: string;                                // 必填，模型 id
   systemPrompt?: string;                        // 缺省用 MINIMAL_SYSTEM_PROMPT
   tools: Tool[];                                // 必填（可为空数组）
-  maxSteps?: number;                            // 缺省 50
+  maxSteps?: number;                            // 缺省 500（防失控上限，触顶→stopReason "max_steps"）；-1=无上限，靠 signal 中断
   subagents?: Record<string, SubagentConfig>;   // 登记子 agent
   onEvent?: (e: AgentEvent) => void;            // 观测循环事件
   maxContextChars?: number;                     // 缺省 600000
@@ -663,8 +663,14 @@ interface AgentConfig {
 **`Agent` / `RunResult`**
 
 ```ts
-interface Agent { run(input: string, opts?: { signal?: AbortSignal }): Promise<RunResult>; }
-interface RunResult { text: string; messages: Message[]; steps: number; }
+interface Agent { run(input: string, opts?: { signal?: AbortSignal; history?: Message[] }): Promise<RunResult>; }
+interface RunResult {
+  text: string;
+  messages: Message[];
+  steps: number;
+  usage: { inputTokens: number; outputTokens: number };
+  stopReason: "done" | "max_steps";   // "done"=模型自然收尾；"max_steps"=触顶被截断，可用 messages 当 history 续跑
+}
 ```
 
 **`AgentEvent`**（`onEvent` 收到的事件）

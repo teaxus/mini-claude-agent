@@ -132,6 +132,13 @@ export interface AgentConfig {
   model: string;
   systemPrompt?: string;
   tools: Tool[];
+  /**
+   * Max model turns before the loop stops with `stopReason: "max_steps"`.
+   * Defaults to 500. Pass `-1` (any negative value, or `Infinity`) to disable
+   * the ceiling and run until the model finishes on its own. This removes the
+   * runaway backstop — an unbounded run can then only be stopped by the model
+   * itself stopping, or by aborting via `run`'s `opts.signal`.
+   */
   maxSteps?: number;
   subagents?: Record<string, SubagentConfig>;
   onEvent?: (e: AgentEvent) => void;
@@ -147,6 +154,15 @@ export interface RunResult {
    * fields are 0 when the model client reports no usage.
    */
   usage: { inputTokens: number; outputTokens: number };
+  /**
+   * Why the loop stopped:
+   * - `"done"` — the model emitted no `tool_use`, i.e. it considers the task
+   *   complete. `text` is the final answer.
+   * - `"max_steps"` — the loop hit the `maxSteps` ceiling while the model still
+   *   wanted to keep going. `text` is work-in-progress, NOT a finished answer;
+   *   resume by calling `run` again with `messages` passed as `history`.
+   */
+  stopReason: "done" | "max_steps";
 }
 
 export interface Agent {

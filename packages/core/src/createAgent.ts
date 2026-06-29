@@ -18,7 +18,11 @@ import type {
 export const MINIMAL_SYSTEM_PROMPT =
   "You are a coding agent that gets work done by using the tools available to you.";
 
-const DEFAULT_MAX_STEPS = 50;
+// Runaway-loop backstop, set far above any realistic single task (most finish
+// in well under ~30 turns). Callers can override via `AgentConfig.maxSteps`.
+// When the loop hits this ceiling it returns `stopReason: "max_steps"` so the
+// caller can detect truncation and resume, rather than mistake it for a finish.
+const DEFAULT_MAX_STEPS = 500;
 const DEFAULT_MAX_CONTEXT_CHARS = 600_000;
 
 function collectText(content: ContentBlock[]): string {
@@ -96,7 +100,11 @@ export function createAgent(config: AgentConfig): Agent {
     // Accumulate token usage across every turn of this multi-turn run.
     const usage = { inputTokens: 0, outputTokens: 0 };
 
-    while (steps < maxSteps) {
+    // `maxSteps < 0` (canonically -1, also satisfied by Infinity) disables the
+    // ceiling: the loop runs until the model stops emitting tool_use (a natural
+    // "done") or `signal` aborts. This removes the runaway backstop entirely —
+    // a stuck model can only be stopped via the AbortSignal.
+    while (maxSteps < 0 || steps < maxSteps) {
       steps++;
 
       // Prefer streaming when the client supports it: text deltas are emitted
@@ -125,7 +133,7 @@ export function createAgent(config: AgentConfig): Agent {
       const toolUses = collectToolUses(assistantContent);
       if (toolUses.length === 0) {
         onEvent?.({ type: "done", text: lastText });
-        return { text: lastText, messages, steps, usage };
+        return { text: lastText, messages, steps, usage, stopReason: "done" };
       }
 
       const toolResults: ToolResultBlock[] = [];
@@ -154,9 +162,10 @@ export function createAgent(config: AgentConfig): Agent {
       messages = compactMessages(messages, maxContextChars);
     }
 
-    // Hit the step ceiling.
+    // Hit the step ceiling: the model still wanted to continue. Surface this as
+    // `max_steps` so callers can tell truncation apart from a clean finish.
     onEvent?.({ type: "done", text: lastText });
-    return { text: lastText, messages, steps, usage };
+    return { text: lastText, messages, steps, usage, stopReason: "max_steps" };
   }
 
   return { run };

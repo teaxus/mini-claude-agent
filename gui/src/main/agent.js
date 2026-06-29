@@ -91,7 +91,8 @@ export async function sendMessage(wc, ctx, text) {
     model: model.model,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     tools,
-    maxSteps: 50,
+    // maxSteps 不设，继承 core 默认（500）——足够大的防失控上限，
+    // 触顶时 RunResult.stopReason 为 "max_steps"，调用方可据此判断是否被截断。
     onEvent
   })
 

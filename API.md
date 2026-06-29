@@ -200,7 +200,7 @@ interface AgentConfig {
 ```
 `createAgent` 的配置。`client`、`model`、`tools` 必填。
 - `systemPrompt` — 缺省为 `MINIMAL_SYSTEM_PROMPT`。
-- `maxSteps` — 缺省 `50`。
+- `maxSteps` — 缺省 `500`（防失控的步数上限，远高于任何真实任务；触顶时 `RunResult.stopReason` 为 `"max_steps"`）。传 `-1`（任意负数或 `Infinity`）关闭上限、跑到模型自然结束——这会拆掉防失控保险，只能靠 `run` 的 `opts.signal` 中断。
 - `subagents` — 子代理注册表（key 为 `subagent_type`）。
 - `onEvent` — 事件回调。
 - `maxContextChars` — 缺省 `600_000`。
@@ -211,14 +211,21 @@ interface RunResult {
   text: string;
   messages: Message[];
   steps: number;
+  usage: { inputTokens: number; outputTokens: number };
+  stopReason: "done" | "max_steps";
 }
 ```
-`Agent.run` 的返回。`text` 是最终助手文本，`messages` 是完整对话历史，`steps` 是实际循环步数。
+`Agent.run` 的返回。
+- `text` — 最终助手文本。
+- `messages` — 完整对话历史（多轮时把它作为下一轮 `run` 的 `history` 传回）。
+- `steps` — 实际循环步数（模型轮数）。
+- `usage` — 整个 run 累计的 token 用量；模型未上报时为 `0`。
+- `stopReason` — 停止原因：`"done"` 表示模型不再调用工具、任务自然完成；`"max_steps"` 表示触及 `maxSteps` 上限被截断（`text` 是半成品，可用 `messages` 作 `history` 续跑）。
 
 #### `Agent`
 ```ts
 interface Agent {
-  run(input: string, opts?: { signal?: AbortSignal }): Promise<RunResult>;
+  run(input: string, opts?: { signal?: AbortSignal; history?: Message[] }): Promise<RunResult>;
 }
 ```
 Agent 实例。
@@ -252,20 +259,20 @@ function createAgent(config: AgentConfig): Agent
 ```
 创建一个 Agent。返回的 `Agent` 暴露单个 `run` 方法。
 
-**默认值常量（模块内部）**：`DEFAULT_MAX_STEPS = 50`、`DEFAULT_MAX_CONTEXT_CHARS = 600_000`。
+**默认值常量（模块内部）**：`DEFAULT_MAX_STEPS = 500`、`DEFAULT_MAX_CONTEXT_CHARS = 600_000`。
 
 **`run(input, opts?)` 行为（与源码一致）**：
 1. 用 `input` 构造首条 user 消息：`[{ role: "user", content: [{ type: "text", text: input }] }]`。
 2. 若配置了 `subagents`，构造 `spawn` 函数（共享父客户端；子代理默认不再递归暴露注册表）。
-3. 循环（最多 `maxSteps` 步），每步：
+3. 循环（最多 `maxSteps` 步；`maxSteps < 0` 时无上限，只能靠 signal 中断），每步：
    - 调 `client.complete({ model, system, messages, tools, signal })`。
    - 把助手内容 push 进 `messages`，发 `{ type: "assistant", content }` 事件。
    - 收集文本（`lastText`）与 `tool_use` 块。
-   - 若无 `tool_use`：发 `{ type: "done", text }`，返回 `{ text, messages, steps }`。
+   - 若无 `tool_use`：发 `{ type: "done", text }`，返回 `{ text, messages, steps, usage, stopReason: "done" }`。
    - 否则逐个执行工具：每个工具调用前发 `{ type: "tool_use", name, input }`；构造 `ToolContext`（含 `signal` 与一个把 `log` 转成 assistant 文本事件的 `log`，若有 `spawn` 则注入）；通过 `dispatchToolUse` 执行；结果 push 进 `toolResults` 并发 `{ type: "tool_result", name, output, isError }`。
    - 把所有 `tool_result` 作为一条 user 消息 push。
    - 每轮调用 `compactMessages(messages, maxContextChars)` 做上下文压缩。
-4. 若达到步数上限：发 `{ type: "done", text: lastText }`，返回 `{ text, messages, steps }`。
+4. 若达到步数上限：发 `{ type: "done", text: lastText }`，返回 `{ text, messages, steps, usage, stopReason: "max_steps" }`（注意 `done` 事件本身不区分两种结束方式，要区分请读 `RunResult.stopReason`）。
 
 **`spawn` 子代理派发逻辑**：`spawn(subagentType, prompt)` 查注册表；未注册返回 `Error: unknown subagent_type "<type>".`；否则用子配置（`model` 缺省继承父 `model`）`createAgent` 并 `run(prompt)`，返回其 `result.text`。
 
