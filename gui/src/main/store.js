@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { join } from 'path'
 import { readFileSync, writeFileSync, existsSync } from 'fs'
+import { readImageDataUrl, removeImages } from './chat-image-store.js'
 
 // 极简 JSON 存储：config.json（配置 + LLM 供应商）、chats.json（会话，按 id 存）。
 // 都落在 app.getPath('userData') 下。
@@ -47,7 +48,9 @@ export const configStore = {
   },
 
   // ---- LLM 供应商 / 模型 ----
-  // providers: [{ id, name, provider, baseUrl, apiKey, currency, models:[{id, model, priceIn, priceOut}] }]
+  // providers: [{ id, name, provider, baseUrl, apiKey, currency, models:[{ id, model, priceIn, priceOut, vision, visionRef }] }]
+  //   - vision: 该模型是否原生支持图片输入（由「测试」自动探测写入，可手动覆盖）
+  //   - visionRef: { providerId, modelId } —— 无原生视觉时绑定的 VL 委托模型（聚合）
   getLlm() {
     const c = loadConfig()
     return {
@@ -82,6 +85,10 @@ export const configStore = {
     return this.getLlm()
   },
   // 解析「当前供应商 + 当前模型」为扁平结构，供 agent 桥接使用。
+  // 额外解析视觉能力（聚合模型）：
+  //   - nativeVision: 当前模型是否原生支持图片
+  //   - visionDelegate: 无原生视觉但绑定了 VL 模型时，解析出的委托端点
+  //     { name, provider, baseUrl, apiKey, model } —— 供发图那轮把图识别成文字
   getActiveLlm() {
     const { providers, activeProviderId, activeModelId } = this.getLlm()
     const prov = providers.find((x) => x.id === activeProviderId) || providers[0]
@@ -89,7 +96,22 @@ export const configStore = {
     const models = prov.models || []
     const model = models.find((x) => x.id === activeModelId) || models[0]
     if (!model) return null
-    return { prov, model }
+    const nativeVision = !!model.vision
+    let visionDelegate = null
+    if (!nativeVision && model.visionRef && model.visionRef.providerId && model.visionRef.modelId) {
+      const dp = providers.find((x) => x.id === model.visionRef.providerId)
+      const dm = dp && (dp.models || []).find((x) => x.id === model.visionRef.modelId)
+      if (dp && dm && dm.model) {
+        visionDelegate = {
+          name: dp.name,
+          provider: dp.provider,
+          baseUrl: dp.baseUrl,
+          apiKey: dp.apiKey,
+          model: dm.model
+        }
+      }
+    }
+    return { prov, model, nativeVision, visionDelegate }
   },
   isLlmConfigured() {
     const a = this.getActiveLlm()
@@ -117,18 +139,47 @@ export const chatStore = {
       .sort((a, b) => (b.at || 0) - (a.at || 0))
   },
   get(id) {
-    return loadChats()[id] || null
+    const conv = loadChats()[id] || null
+    if (!conv) return null
+    // 读时把图片引用内联为 dataUrl（渲染层只认 dataUrl）。
+    const messages = (conv.messages || []).map((m) => {
+      if (!m || !Array.isArray(m.images) || !m.images.length) return m
+      const images = m.images.map((r) => ({ ...r, dataUrl: readImageDataUrl(r) })).filter((x) => x.dataUrl)
+      return { ...m, images }
+    })
+    return { ...conv, messages }
   },
   save(conv) {
     const all = loadChats()
-    const c = { ...conv, at: Date.now() }
+    // 存时剥离 base64：聊天 JSON 只保留图片引用 {id,name,mime}。
+    const messages = ((conv && conv.messages) || []).map((m) => {
+      if (!m || !Array.isArray(m.images) || !m.images.length) return m
+      const images = m.images.map((im) => ({ id: im.id, name: im.name, mime: im.mime })).filter((im) => im.id)
+      return { ...m, images }
+    })
+    const c = { ...conv, messages, at: Date.now() }
     all[conv.id] = c
     saveChats()
     return c
   },
   remove(id) {
     const all = loadChats()
+    const target = all[id]
     delete all[id]
+    if (target) {
+      // 只删「仅本会话引用」的图片（被其它会话共享的保留）。
+      const used = new Set()
+      for (const conv of Object.values(all)) {
+        for (const m of (conv && conv.messages) || []) {
+          for (const r of (m && m.images) || []) if (r && r.id) used.add(r.id)
+        }
+      }
+      const orphans = []
+      for (const m of target.messages || []) {
+        for (const r of (m && m.images) || []) if (r && r.id && !used.has(r.id)) orphans.push(r)
+      }
+      if (orphans.length) removeImages(orphans)
+    }
     saveChats()
     return true
   }

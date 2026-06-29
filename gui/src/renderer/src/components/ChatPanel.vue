@@ -40,7 +40,22 @@
             <div v-else class="msg" :class="`msg--${m.role}`">
               <div class="msg__bubble" :class="`msg__bubble--${m.role}`">
                 <div v-if="m.role === 'assistant'" class="md" v-html="render(m.text)" />
-                <template v-else>{{ m.text }}</template>
+                <template v-else>
+                  <div v-if="m.images && m.images.length" class="msg__imgs">
+                    <el-image
+                      v-for="(im, ii) in m.images"
+                      :key="ii"
+                      :src="im.dataUrl"
+                      :preview-src-list="m.images.map((x) => x.dataUrl)"
+                      :initial-index="ii"
+                      fit="cover"
+                      preview-teleported
+                      hide-on-click-modal
+                      class="msg__img"
+                    />
+                  </div>
+                  <span v-if="m.text" class="msg__txt">{{ m.text }}</span>
+                </template>
               </div>
               <div class="msg__acts">
                 <el-icon title="拷贝" @click="copy(m)"><CopyDocument /></el-icon>
@@ -63,6 +78,12 @@
       <Pane :size="26" min-size="14">
         <div class="cp__compose">
           <div class="cp__box">
+            <div v-if="attachments.length" class="cp__attach">
+              <div v-for="(a, ai) in attachments" :key="ai" class="cp__attach-item">
+                <img :src="a.dataUrl" class="cp__attach-thumb" alt="" />
+                <span class="cp__attach-x" title="移除" @click="attachments.splice(ai, 1)">×</span>
+              </div>
+            </div>
             <textarea
               ref="inputEl"
               v-model="draft"
@@ -116,6 +137,18 @@
                 </template>
               </el-dropdown>
 
+              <el-icon
+                v-if="full"
+                class="cp__imgbtn"
+                :title="
+                  cfg.activeLlm && cfg.activeLlm.vision
+                    ? '添加图片'
+                    : '添加图片（当前模型无视觉，可在「配置 LLM」给它绑定一个视觉模型）'
+                "
+                @click="pickImages"
+              ><Picture /></el-icon>
+              <input ref="fileEl" type="file" accept="image/*" multiple style="display: none" @change="onPickImages" />
+
               <div class="cp__tools-right">
                 <el-popover
                   v-if="full && usage.total"
@@ -136,6 +169,11 @@
                     <div v-else class="cp-usage-card__hint">在「配置 LLM」填写单价后显示花费</div>
                   </div>
                 </el-popover>
+                <span
+                  v-if="cfg.activeLlm && cfg.activeLlm.visionDelegate"
+                  class="cp__vl"
+                  :title="'视觉委托：' + cfg.activeLlm.visionDelegate.name + ' / ' + cfg.activeLlm.visionDelegate.model"
+                >VL</span>
                 <el-dropdown v-if="full" trigger="click" popper-class="cp-model-pop" @command="onPickModel">
                   <span class="cp__model" :title="activeLlmTitle">{{ activeLlmLabel }}<el-icon><ArrowDown /></el-icon></span>
                   <template #dropdown>
@@ -283,6 +321,8 @@ const accentColor = computed(
 
 const draft = ref('')
 const inputEl = ref(null)
+const fileEl = ref(null)
+const attachments = ref([]) // 待发送的图片附件 [{kind:'image',name,dataUrl,mime}]
 const composing = ref(false)
 const listEl = ref(null)
 const busy = ref(false)
@@ -428,10 +468,18 @@ function deriveTitle() {
   const firstUser = messages.find((m) => m.role === 'user')
   return firstUser ? firstUser.text.replace(/\s+/g, ' ').slice(0, 30) : '新会话'
 }
+// 入库前清洗：流式标记为渲染态不入库；图片只保留引用 {id,name,mime}（base64 永不进 chats.json）。
+function cleanMsg(m) {
+  const o = { role: m.role, text: m.text }
+  if (m.ok !== undefined) o.ok = m.ok
+  if (Array.isArray(m.images) && m.images.length) {
+    o.images = m.images.map((im) => ({ id: im.id, name: im.name, mime: im.mime })).filter((im) => im.id)
+  }
+  return o
+}
 async function persist() {
   if (!full) return
-  // 流式标记为渲染态，不入库。
-  const clean = messages.map((m) => ({ role: m.role, text: m.text, ...(m.ok !== undefined ? { ok: m.ok } : {}) }))
+  const clean = messages.map(cleanMsg)
   if (!clean.length) return
   await bridge.chat.save({
     id: conversationId.value,
@@ -451,15 +499,46 @@ function onKeydown(e) {
   send()
 }
 
+// 选图：触发隐藏 file input；读为 dataURL 暂存到 attachments，发送时一并带上。
+function pickImages() {
+  if (fileEl.value) fileEl.value.click()
+}
+function onPickImages(e) {
+  const files = (e.target && e.target.files) || []
+  for (const f of files) {
+    if (!f.type || !f.type.startsWith('image/')) continue
+    const reader = new FileReader()
+    reader.onload = () =>
+      attachments.value.push({ kind: 'image', name: f.name, dataUrl: String(reader.result), mime: f.type })
+    reader.readAsDataURL(f)
+  }
+  if (e.target) e.target.value = ''
+}
+
 async function send() {
   const text = draft.value.trim()
-  if (!text || busy.value) return
+  // 图片附件（纯值，结构化克隆安全）：允许「只发图、无文字」。
+  const images = attachments.value
+    .filter((a) => a.kind === 'image' && a.dataUrl)
+    .map((a) => ({ name: String(a.name || ''), dataUrl: String(a.dataUrl), mime: String(a.mime || '') }))
+  if ((!text && !images.length) || busy.value) return
   if (full) {
     const history = messages
       .filter((m) => m.role === 'user' || m.role === 'assistant')
       .map((m) => ({ role: m.role, text: m.text }))
-    messages.push({ role: 'user', text })
+    const um = { role: 'user', text, ...(images.length ? { images: images.map((im) => ({ ...im })) } : {}) }
+    messages.push(um)
     draft.value = ''
+    attachments.value = []
+    // 图片落盘换引用 id（chats.json 只存引用，base64 不进库）；失败则仅内存可见。
+    if (images.length) {
+      try {
+        const refs = await bridge.chat.saveImages(images)
+        um.images = um.images.map((im, i) => ({ ...im, id: refs[i] && refs[i].id }))
+      } catch {
+        /* 落盘失败：仍可显示，但本条图片不会持久化 */
+      }
+    }
     persist()
     await nextTick()
     scrollDown()
@@ -480,7 +559,8 @@ async function send() {
         mode: mode.value,
         history,
         permissionMode: cfg.permissionMode,
-        reasoningEffort: cfg.reasoningEffort
+        reasoningEffort: cfg.reasoningEffort,
+        ...(images.length ? { images } : {})
       }
       const p = bridge.agent.send(ctx, text)
       if (p && typeof p.catch === 'function') p.catch(onStartError)
@@ -488,8 +568,9 @@ async function send() {
       onStartError(e)
     }
   } else {
-    messages.push({ role: 'user', text })
+    messages.push({ role: 'user', text, ...(images.length ? { images } : {}) })
     draft.value = ''
+    attachments.value = []
     await nextTick()
     scrollDown()
   }
@@ -575,9 +656,13 @@ function remove(i) {
   persist()
 }
 async function fork(i) {
-  const slice = messages
-    .slice(0, i + 1)
-    .map((m) => ({ role: m.role, text: m.text, ...(m.ok !== undefined ? { ok: m.ok } : {}) }))
+  // 保留 images（含 dataUrl）供 fork 后即时显示；persist 时 cleanMsg 会剥成引用入库。
+  const slice = messages.slice(0, i + 1).map((m) => ({
+    role: m.role,
+    text: m.text,
+    ...(m.ok !== undefined ? { ok: m.ok } : {}),
+    ...(Array.isArray(m.images) && m.images.length ? { images: m.images } : {})
+  }))
   startNew()
   messages.push(...slice)
   await persist()
@@ -836,6 +921,76 @@ function restart(i) {
 }
 .msg:hover .msg__acts {
   opacity: 1;
+}
+.msg__imgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.msg__img {
+  width: 92px;
+  height: 92px;
+  border-radius: 8px;
+  border: 1px solid var(--wv-border-soft);
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.msg__txt {
+  display: block;
+}
+.cp__attach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  flex: none;
+}
+.cp__attach-item {
+  position: relative;
+  width: 56px;
+  height: 56px;
+}
+.cp__attach-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--wv-border-soft);
+}
+.cp__attach-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  line-height: 14px;
+  text-align: center;
+  font-size: 12px;
+  border-radius: 50%;
+  background: var(--wv-danger);
+  color: #fff;
+  cursor: pointer;
+}
+.cp__imgbtn {
+  font-size: 16px;
+  cursor: pointer;
+  color: var(--wv-text-muted);
+  &:hover {
+    color: var(--wv-cyan-text);
+  }
+}
+.cp__vl {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: var(--wv-cyan-text);
+  background: var(--wv-accent-soft);
+  border: 1px solid var(--wv-accent-border);
+  cursor: default;
+  white-space: nowrap;
 }
 .tool {
   display: flex;

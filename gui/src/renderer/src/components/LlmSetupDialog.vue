@@ -102,9 +102,32 @@
             <template v-if="modelTest[m.id].state === 'testing'">测试中…</template>
             <template v-else-if="modelTest[m.id].state === 'ok'"
               >✓ 可用 · 工具调用:{{ modelTest[m.id].toolSupport ? '支持' : '不支持(只能聊天)'
-              }}<span v-if="modelTest[m.id].reply"> · 回复：{{ modelTest[m.id].reply }}</span></template
+              }}<span v-if="modelTest[m.id].reply"> · 回复：{{ modelTest[m.id].reply }}</span
+              ><span v-if="modelTest[m.id].vision">
+                · 视觉:{{ modelTest[m.id].vision.supported ? '支持' : '不支持' }}</span
+              ><span v-if="modelTest[m.id].delegate">{{ delegateSummary(modelTest[m.id].delegate) }}</span></template
             >
             <template v-else>✗ {{ modelTest[m.id].error }}</template>
+          </div>
+          <div class="mdl-vision">
+            <template v-if="m.vision">
+              <span class="vtag on">原生视觉 ✓</span>
+              <span class="vtag-hint">该模型可直接读图（测试已确认）</span>
+            </template>
+            <template v-else>
+              <span class="vtag muted">无原生视觉</span>
+              <el-select
+                :model-value="refValue(m)"
+                size="small"
+                clearable
+                placeholder="绑定视觉模型（聚合，可选）"
+                class="vsel"
+                @update:model-value="(v) => setVisionRef(m, v)"
+              >
+                <el-option v-for="c in visionCandidates(m)" :key="c.value" :label="c.label" :value="c.value" />
+              </el-select>
+              <span v-if="refLabel(m)" class="vtag vl">→ VL：{{ refLabel(m) }}</span>
+            </template>
           </div>
           <div class="price-row">
             <el-input v-model="m.priceIn" placeholder="每百万 token">
@@ -213,6 +236,7 @@ async function fetchModels(p) {
 }
 
 // 测试某个模型:发一次最小请求(走 agent 同款适配器),验证 base/key/模型是否真能用。
+// 顺带探测视觉能力（未绑定委托时自动写入 m.vision）；若已绑定 VL 委托则「主+委托」一体联测。
 async function testModel(p, m) {
   if (!bridge) return
   const model = (m.model || '').trim()
@@ -224,26 +248,95 @@ async function testModel(p, m) {
     modelTest.value = { ...modelTest.value, [m.id]: { state: 'err', error: '请先填写 API Key' } }
     return
   }
+  const hasDelegate = !m.vision && m.visionRef && m.visionRef.providerId && m.visionRef.modelId
   modelTest.value = { ...modelTest.value, [m.id]: { state: 'testing' } }
   try {
-    const r = await bridge.llm.test({ provider: p.provider, baseUrl: p.baseUrl, apiKey: p.apiKey, model })
-    modelTest.value = {
-      ...modelTest.value,
-      [m.id]:
-        r && r.ok
-          ? { state: 'ok', reply: r.reply || '', toolSupport: !!r.toolSupport }
-          : { state: 'err', error: (r && r.error) || '测试失败' }
+    // 主模型：未绑定委托时顺带探测自身视觉；已绑定则按纯文本主模型测。
+    const main = await bridge.llm.test({
+      provider: p.provider,
+      baseUrl: p.baseUrl,
+      apiKey: p.apiKey,
+      model,
+      probeVision: !hasDelegate
+    })
+    if (!(main && main.ok)) {
+      modelTest.value = { ...modelTest.value, [m.id]: { state: 'err', error: (main && main.error) || '测试失败' } }
+      return
     }
+    // 自动标记原生视觉（测试即写入，省去手动勾选）。
+    if (!hasDelegate && main.vision) m.vision = !!main.vision.supported
+    const entry = { state: 'ok', reply: main.reply || '', toolSupport: !!main.toolSupport }
+    if (main.vision) entry.vision = main.vision
+    // 已绑定委托：联测委托视觉（聚合一体测试）。
+    if (hasDelegate) {
+      const dp = list.value.find((x) => x.id === m.visionRef.providerId)
+      const dm = dp && (dp.models || []).find((x) => x.id === m.visionRef.modelId)
+      if (dp && dm && (dm.model || '').trim()) {
+        const d = await bridge.llm.test({
+          provider: dp.provider,
+          baseUrl: dp.baseUrl,
+          apiKey: dp.apiKey,
+          model: dm.model,
+          probeVision: true
+        })
+        entry.delegate =
+          d && d.ok
+            ? { model: dm.model, ok: true, supported: !!(d.vision && d.vision.supported) }
+            : { model: dm.model, ok: false, error: (d && d.error) || '测试失败' }
+      } else {
+        entry.delegate = { ok: false, error: '绑定的视觉模型未找到' }
+      }
+    }
+    modelTest.value = { ...modelTest.value, [m.id]: entry }
   } catch (e) {
     modelTest.value = { ...modelTest.value, [m.id]: { state: 'err', error: e.message } }
   }
+}
+
+// 跨供应商收集「具备视觉能力」的模型，供「绑定视觉模型」下拉。排除当前模型自身。
+function visionCandidates(self) {
+  const out = []
+  for (const p of list.value) {
+    for (const m of p.models || []) {
+      if (m === self) continue
+      if (m.vision && (m.model || '').trim()) {
+        out.push({ value: `${p.id}/${m.id}`, label: `${p.name || providerLabel(p.provider)} / ${m.model}` })
+      }
+    }
+  }
+  return out
+}
+function refValue(m) {
+  return m.visionRef && m.visionRef.providerId && m.visionRef.modelId
+    ? `${m.visionRef.providerId}/${m.visionRef.modelId}`
+    : ''
+}
+function setVisionRef(m, v) {
+  if (!v) {
+    m.visionRef = null
+    return
+  }
+  const [providerId, modelId] = String(v).split('/')
+  m.visionRef = { providerId, modelId }
+}
+function refLabel(m) {
+  if (!m.visionRef) return ''
+  const dp = list.value.find((p) => p.id === m.visionRef.providerId)
+  const dm = dp && (dp.models || []).find((x) => x.id === m.visionRef.modelId)
+  return dm ? `${dp.name || providerLabel(dp.provider)} / ${dm.model}` : ''
+}
+function delegateSummary(d) {
+  if (!d) return ''
+  if (!d.ok) return ` · 委托 ${d.model || ''} 测试失败：${d.error || ''}`
+  return d.supported ? ` · 委托 ${d.model} 视觉✓ → 聚合就绪` : ` · 委托 ${d.model} 视觉✗`
 }
 
 function newId(prefix) {
   return globalThis.crypto?.randomUUID ? crypto.randomUUID() : prefix + '-' + Date.now()
 }
 function blankModel(name) {
-  return { id: newId('mdl'), model: name || '', priceIn: '', priceOut: '' }
+  // vision: 是否原生支持图片（测试时自动探测写入）；visionRef: 绑定的 VL 委托 {providerId, modelId}
+  return { id: newId('mdl'), model: name || '', priceIn: '', priceOut: '', vision: false, visionRef: null }
 }
 // 默认新建供应商 = Anthropic（本项目适配器仅支持 Anthropic 协议）。
 function blankProvider() {
@@ -519,6 +612,39 @@ async function saveAll() {
   &.err {
     color: var(--wv-danger);
   }
+}
+.mdl-vision {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 8px;
+}
+.vtag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  &.on {
+    color: var(--wv-success);
+    background: rgba(62, 224, 143, 0.12);
+    border: 1px solid rgba(62, 224, 143, 0.3);
+  }
+  &.muted {
+    color: var(--wv-text-dim);
+    border: 1px solid var(--wv-border-soft);
+  }
+  &.vl {
+    color: var(--wv-cyan-text);
+    background: var(--wv-accent-soft);
+    border: 1px solid var(--wv-accent-border);
+  }
+}
+.vtag-hint {
+  font-size: 11px;
+  color: var(--wv-text-dim);
+}
+.vsel {
+  width: 240px;
 }
 </style>
 

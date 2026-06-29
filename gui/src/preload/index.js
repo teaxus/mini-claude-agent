@@ -31,6 +31,7 @@ const api = {
     list: (mode, project) => ipcRenderer.invoke('chat:list', mode, project),
     get: (id) => ipcRenderer.invoke('chat:get', id),
     save: (conv) => ipcRenderer.invoke('chat:save', conv),
+    saveImages: (images) => ipcRenderer.invoke('chat:saveImages', images),
     remove: (id) => ipcRenderer.invoke('chat:remove', id)
   },
   project: {

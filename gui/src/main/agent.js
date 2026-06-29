@@ -5,6 +5,7 @@ import { createOpenAICompatModel } from '@mca/model-openai'
 import { createNodeTools } from '@mca/tools-node'
 import { DEFAULT_SYSTEM_PROMPT } from '@mca/prompts'
 import { configStore } from './store.js'
+import { describeImages, probeVision } from './vision.js'
 
 // conversationId -> AbortController，用于 stop()。
 const activeRuns = new Map()
@@ -13,12 +14,13 @@ function send(wc, channel, payload) {
   if (wc && !wc.isDestroyed()) wc.send(channel, payload)
 }
 
-// ctx: { conversationId, project, mode, history:[{role,text}], permissionMode, reasoningEffort }
+// ctx: { conversationId, project, mode, history:[{role,text}], permissionMode, reasoningEffort, images:[{name,dataUrl,mime}] }
 // 注意：permissionMode / reasoningEffort 目前仅随 ctx 传入但不被使用 ——
 // 本项目无权限系统，且 @mca/model-anthropic 适配器（已锁定）不发送 reasoning/thinking 参数。
 // UI 已据此把「思考等级」标注为暂未生效，避免误导。
 export async function sendMessage(wc, ctx, text) {
   const conversationId = ctx && ctx.conversationId
+  const images = ctx && Array.isArray(ctx.images) ? ctx.images.filter((x) => x && x.dataUrl) : []
   const active = configStore.getActiveLlm()
   if (!active || !active.prov || !active.prov.apiKey || !active.model || !active.model.model) {
     send(wc, 'agent:error', { message: '尚未配置 LLM（请在设置里添加并选为当前）' })
@@ -26,7 +28,7 @@ export async function sendMessage(wc, ctx, text) {
     return
   }
 
-  const { prov, model } = active
+  const { prov, model, nativeVision, visionDelegate } = active
   let lastDebug = null // 捕获最近一次模型响应的形状;空回复时一并显示到 UI
 
   // 按供应商协议选适配器:anthropic 走 Messages API(/v1/messages);
@@ -99,7 +101,32 @@ export async function sendMessage(wc, ctx, text) {
   if (conversationId) activeRuns.set(conversationId, ctrl)
 
   try {
-    const res = await agent.run(text, { history, signal: ctrl.signal })
+    // VL 聚合接缝：发图那一轮，把图片按当前模型的视觉能力转成上下文。
+    // 无原生视觉但绑定了 VL 委托 → 先把图识别成文字注入主模型本轮输入；主循环 /
+    // 适配器完全不感知（仍只收到纯文本）。聚合只在这一处发生。
+    let userPrompt = text
+    if (images.length) {
+      if (visionDelegate) {
+        const desc = await describeImages(visionDelegate, images, ctrl.signal)
+        send(wc, 'agent:tool', {
+          text: `🖼️ 视觉模型 ${visionDelegate.model} 识别 ${images.length} 张图 → 交主模型 ${model.model} 分析`,
+          ok: true
+        })
+        userPrompt = `${text}\n\n【图片识别结果（视觉模型 ${visionDelegate.model} 生成）】\n${desc}`
+      } else if (nativeVision) {
+        send(wc, 'agent:tool', {
+          text: `当前模型声明原生视觉，但本构建的 agent 通道暂未直传图片（仅委托模式已接通），已忽略 ${images.length} 张`,
+          ok: false
+        })
+      } else {
+        send(wc, 'agent:tool', {
+          text: `当前模型不支持图片，已忽略 ${images.length} 张；可在设置里给它绑定一个视觉模型`,
+          ok: false
+        })
+      }
+    }
+
+    const res = await agent.run(userPrompt, { history, signal: ctrl.signal })
     // 永不静默:整轮没产出任何可见内容(没文本、没工具)时给出明确提示,
     // 避免「发了没反应也没报错」。优先用 run() 的最终文本兜底。
     if (!emitted) {
@@ -196,9 +223,10 @@ export async function listModels(cfg) {
   }
 }
 
-// 测试一套 LLM 配置:用 agent 同款适配器发真实请求,验证整条链路,并检测是否支持工具调用。
-// cfg: { provider, baseUrl, apiKey, model }
-//  -> { ok:true, reply, toolSupport } | { ok:false, error }
+// 测试一套 LLM 配置:用 agent 同款适配器发真实请求,验证整条链路,检测工具调用,
+// 并可选探测视觉能力（cfg.probeVision，仅 OpenAI 兼容端点真正发图）。
+// cfg: { provider, baseUrl, apiKey, model, probeVision? }
+//  -> { ok:true, reply, toolSupport, vision? } | { ok:false, error }
 export async function testLlm(cfg) {
   const provider = (cfg && cfg.provider) || ''
   const apiKey = (cfg && cfg.apiKey) || ''
@@ -258,5 +286,15 @@ export async function testLlm(cfg) {
     toolSupport = false
   }
 
-  return { ok: true, reply: reply.slice(0, 120), toolSupport }
+  // ③ 视觉能力探测（可选）：发一张纯红图问颜色。anthropic 默认视为支持
+  //    （Claude 系原生视觉），不另发探测；其余走 OpenAI 兼容 image_url 探测。
+  let vision
+  if (cfg && cfg.probeVision) {
+    vision =
+      provider === 'anthropic'
+        ? { supported: true, note: 'anthropic 原生视觉' }
+        : await probeVision({ baseUrl, apiKey, model })
+  }
+
+  return { ok: true, reply: reply.slice(0, 120), toolSupport, ...(vision ? { vision } : {}) }
 }

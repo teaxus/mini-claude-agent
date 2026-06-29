@@ -20,11 +20,19 @@ export const useConfigStore = defineStore('config', () => {
     if (!p) return null
     return (p.models || []).find((m) => m.id === activeModelId.value) || (p.models || [])[0] || null
   })
-  // 扁平视图：供成本估算 / 展示用（baseUrl/apiKey/model + 单价）。
+  // 扁平视图：供成本估算 / 展示用（baseUrl/apiKey/model + 单价 + 视觉能力）。
   const activeLlm = computed(() => {
     const p = activeProvider.value
     const m = activeModel.value
     if (!p || !m) return null
+    // 视觉能力：原生（m.vision）或绑定了 VL 委托（m.visionRef），供徽标 / 发图判断。
+    const nativeVision = !!m.vision
+    let visionDelegate = null
+    if (!nativeVision && m.visionRef && m.visionRef.providerId && m.visionRef.modelId) {
+      const dp = providers.value.find((x) => x.id === m.visionRef.providerId)
+      const dm = dp && (dp.models || []).find((x) => x.id === m.visionRef.modelId)
+      if (dp && dm && dm.model) visionDelegate = { name: dp.name, model: dm.model }
+    }
     return {
       name: p.name,
       provider: p.provider,
@@ -33,7 +41,10 @@ export const useConfigStore = defineStore('config', () => {
       model: m.model,
       priceIn: m.priceIn,
       priceOut: m.priceOut,
-      currency: p.currency || '¥' // 货币按供应商
+      currency: p.currency || '¥', // 货币按供应商
+      nativeVision,
+      visionDelegate,
+      vision: nativeVision || !!visionDelegate
     }
   })
   const llmConfigured = computed(() => Boolean(activeLlm.value && activeLlm.value.apiKey && activeLlm.value.model))

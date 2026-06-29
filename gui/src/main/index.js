@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { configStore, chatStore } from './store.js'
+import { saveImages as saveChatImages } from './chat-image-store.js'
 import * as agent from './agent.js'
 
 // 固定 app 名，使配置存储路径稳定（userData/MCA-GUI）。
@@ -56,6 +57,7 @@ function registerIpc() {
   ipcMain.handle('chat:list', (_e, mode, project) => chatStore.list(mode, project))
   ipcMain.handle('chat:get', (_e, id) => chatStore.get(id))
   ipcMain.handle('chat:save', (_e, conv) => chatStore.save(conv))
+  ipcMain.handle('chat:saveImages', (_e, images) => saveChatImages(images))
   ipcMain.handle('chat:remove', (_e, id) => chatStore.remove(id))
 
   // 项目（本项目无多工作空间）
