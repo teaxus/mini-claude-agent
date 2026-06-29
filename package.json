@@ -4,7 +4,8 @@
   "type": "module",
   "workspaces": ["packages/*"],
   "scripts": {
-    "test": "bun test"
+    "test": "bun test",
+    "scaffold:gui": "bun run scripts/scaffold-gui.ts"
   },
   "devDependencies": {
     "typescript": "5.7.2"
