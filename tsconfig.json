@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/model-anthropic" },
+    { "path": "./packages/model-openai" },
+    { "path": "./packages/prompts" },
+    { "path": "./packages/tools-node" },
+    { "path": "./packages/tools-rn" }
+  ]
+}

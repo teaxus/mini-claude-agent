@@ -1,0 +1,12 @@
+{
+  "name": "mini-claude-agent",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "typescript": "5.7.2"
+  }
+}

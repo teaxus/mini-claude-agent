@@ -1,0 +1,65 @@
+{
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "mini-claude-agent",
+      "devDependencies": {
+        "typescript": "5.7.2",
+      },
+    },
+    "packages/core": {
+      "name": "@mca/core",
+      "version": "0.0.0",
+    },
+    "packages/model-anthropic": {
+      "name": "@mca/model-anthropic",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mca/core": "workspace:*",
+      },
+    },
+    "packages/model-openai": {
+      "name": "@mca/model-openai",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mca/core": "workspace:*",
+      },
+    },
+    "packages/prompts": {
+      "name": "@mca/prompts",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mca/core": "workspace:*",
+      },
+    },
+    "packages/tools-node": {
+      "name": "@mca/tools-node",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mca/core": "workspace:*",
+      },
+    },
+    "packages/tools-rn": {
+      "name": "@mca/tools-rn",
+      "version": "0.0.0",
+      "dependencies": {
+        "@mca/core": "workspace:*",
+      },
+    },
+  },
+  "packages": {
+    "@mca/core": ["@mca/core@workspace:packages/core"],
+
+    "@mca/model-anthropic": ["@mca/model-anthropic@workspace:packages/model-anthropic"],
+
+    "@mca/model-openai": ["@mca/model-openai@workspace:packages/model-openai"],
+
+    "@mca/prompts": ["@mca/prompts@workspace:packages/prompts"],
+
+    "@mca/tools-node": ["@mca/tools-node@workspace:packages/tools-node"],
+
+    "@mca/tools-rn": ["@mca/tools-rn@workspace:packages/tools-rn"],
+
+    "typescript": ["typescript@5.7.2", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-i5t66RHxDvVN40HfDd1PsEThGNnlMCMT3jMUuoh9/0TaqWevNontacunWyN02LA9/fIbEWlcHZcgTKb9QoaLfg=="],
+  }
+}

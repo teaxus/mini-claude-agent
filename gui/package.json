@@ -1,0 +1,28 @@
+{
+  "name": "mca-gui",
+  "version": "0.1.0",
+  "description": "Mini Claude Agent — Electron 调试 GUI（聊天 + LLM 配置）",
+  "private": true,
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.1",
+    "element-plus": "^2.9.1",
+    "marked": "^15.0.4",
+    "pinia": "^2.3.0",
+    "splitpanes": "^4.1.2",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "electron": "^33.3.0",
+    "electron-vite": "^2.3.0",
+    "less": "^4.2.1",
+    "vite": "^5.4.11"
+  }
+}

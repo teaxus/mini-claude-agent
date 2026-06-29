@@ -1,0 +1,114 @@
+/*
+ * mini-claude-agent GUI 集中 design token —— 全局唯一颜色/圆角/间距/辉光来源。
+ * 强约束：组件与 LESS 只引用 var(--wv-*)，禁止裸 hex。
+ * 切换 <html data-theme="..."> 即可整体换肤（运行时多主题）。
+ */
+
+:root,
+[data-theme='ai-box'] {
+  /* 主色 */
+  --wv-accent: #00d4ff;
+  --wv-accent-2: #8a2be2;
+  --wv-accent-soft: rgba(0, 212, 255, 0.14);
+  --wv-accent-border: rgba(0, 212, 255, 0.4);
+  --wv-purple-soft: rgba(138, 43, 226, 0.16);
+  --wv-purple-border: rgba(138, 43, 226, 0.53);
+  --wv-purple-text: #c9aaff;
+  --wv-cyan-text: #7fe6ff;
+
+  /* 背景层级 */
+  --wv-bg: #1a1a2e;
+  --wv-bg-deep: #15152a;
+  --wv-bg-deeper: #0f0f22;
+  --wv-surface: #181830;
+  --wv-surface-2: #1c1c33;
+  --wv-elevated: #20203a;
+
+  /* 边框 */
+  --wv-border: #2e2e4a;
+  --wv-border-soft: #2a2a44;
+
+  /* 文本 */
+  --wv-text: #e8e8f0;
+  --wv-text-strong: #ffffff;
+  --wv-text-muted: #8a8aa0;
+  --wv-text-dim: #6e6e88;
+
+  /* 语义状态 */
+  --wv-success: #3ee08f;
+  --wv-success-soft: rgba(62, 224, 143, 0.12);
+  --wv-success-border: rgba(62, 224, 143, 0.3);
+  --wv-warning: #ffc107;
+  --wv-warning-soft: rgba(255, 193, 7, 0.12);
+  --wv-warning-border: rgba(255, 193, 7, 0.35);
+  --wv-warning-text: #ffd87a;
+  /* 亮色（青/绿）背景上的深色墨字 */
+  --wv-on-accent: #08121a;
+  --wv-danger: #ff5f57;
+  --wv-danger-soft: rgba(255, 71, 87, 0.12);
+  /* 青绿（备用强调色） */
+  --wv-teal: #1d9e75;
+  --wv-teal-soft: rgba(29, 158, 117, 0.18);
+  --wv-teal-text: #5dcaa5;
+
+  /* 辉光 / 玻璃 */
+  --wv-glow: 0 0 0 3px rgba(0, 212, 255, 0.18);
+  --wv-glow-strong: 0 0 16px rgba(0, 212, 255, 0.45);
+  --wv-glass-blur: 10px;
+
+  /* 圆角 */
+  --wv-radius-sm: 7px;
+  --wv-radius: 10px;
+  --wv-radius-lg: 14px;
+  --wv-radius-xl: 18px;
+
+  /* 间距节奏 */
+  --wv-gap-xs: 6px;
+  --wv-gap-sm: 8px;
+  --wv-gap: 12px;
+  --wv-gap-lg: 18px;
+
+  /* 字体 */
+  --wv-font: 'Roboto', -apple-system, 'Segoe UI', system-ui, 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --wv-font-mono: 'SFMono-Regular', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+}
+
+/* 克制版深色（降低霓虹强度，长时间使用更耐看）—— 仅覆盖必要 token */
+[data-theme='ai-box-calm'] {
+  --wv-accent: #38b6d6;
+  --wv-accent-2: #7a5bd0;
+  --wv-glow: 0 0 0 2px rgba(56, 182, 214, 0.14);
+  --wv-glow-strong: 0 0 8px rgba(56, 182, 214, 0.25);
+  --wv-glass-blur: 4px;
+}
+
+/* Element Plus 主题对齐到 WVCA token，保持一致深色 */
+:root {
+  --el-color-primary: var(--wv-accent);
+  --el-bg-color: var(--wv-bg);
+  --el-bg-color-page: var(--wv-bg-deep);
+  --el-bg-color-overlay: var(--wv-surface);
+  --el-text-color-primary: var(--wv-text);
+  --el-text-color-regular: var(--wv-text);
+  --el-text-color-secondary: var(--wv-text-muted);
+  --el-text-color-placeholder: var(--wv-text-dim);
+  --el-border-color: var(--wv-border);
+  --el-border-color-light: var(--wv-border-soft);
+  --el-border-color-lighter: var(--wv-border-soft);
+  --el-fill-color-blank: var(--wv-surface);
+  --el-fill-color: var(--wv-surface-2);
+  --el-fill-color-light: var(--wv-surface-2);
+  --el-fill-color-lighter: var(--wv-surface);
+  --el-fill-color-dark: var(--wv-elevated);
+  --el-fill-color-darker: var(--wv-elevated);
+  /* 禁用态对齐深色，避免 select/input 灰白底（默认 Element 浅色 #f5f7fa）*/
+  --el-disabled-bg-color: var(--wv-surface);
+  --el-disabled-text-color: var(--wv-text-dim);
+  --el-disabled-border-color: var(--wv-border-soft);
+  --el-mask-color: rgba(10, 10, 22, 0.75);
+  --el-color-success: var(--wv-success);
+  --el-color-warning: var(--wv-warning);
+  --el-color-danger: var(--wv-danger);
+  color-scheme: dark;
+}

@@ -1,0 +1,112 @@
+/* 全局样式与可复用工具类 —— 只引用 tokens.css 的 var(--wv-*)，禁止裸 hex。 */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--wv-bg);
+  color: var(--wv-text);
+  font-family: var(--wv-font);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--wv-border);
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--wv-text-dim);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 磨砂玻璃面板 */
+.wv-glass {
+  background: var(--wv-surface);
+  border: 1px solid var(--wv-border);
+  border-radius: var(--wv-radius-lg);
+  backdrop-filter: blur(var(--wv-glass-blur));
+}
+
+/* 区块标题（青色、轻微字距） */
+.wv-label {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  color: var(--wv-text-muted);
+}
+
+/* 连接态发光圆点 */
+.wv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+.wv-dot--on {
+  background: var(--wv-success);
+  box-shadow: 0 0 0 3px rgba(62, 224, 143, 0.18);
+}
+.wv-dot--off {
+  background: var(--wv-text-dim);
+}
+
+/* 霓虹主按钮 */
+.wv-btn {
+  font-size: 12px;
+  padding: 7px 12px;
+  border-radius: var(--wv-radius-sm);
+  border: 1px solid var(--wv-border);
+  background: transparent;
+  color: var(--wv-text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.2s ease;
+}
+.wv-btn:hover {
+  border-color: var(--wv-accent-border);
+  color: var(--wv-cyan-text);
+}
+.wv-btn--accent {
+  border-color: var(--wv-accent-border);
+  background: var(--wv-accent-soft);
+  color: var(--wv-cyan-text);
+}
+.wv-btn--accent:hover {
+  box-shadow: var(--wv-glow);
+}
+
+/* 可拖动标题区（自定义窗口栏用） */
+.wv-drag {
+  -webkit-app-region: drag;
+}
+.wv-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* 过渡 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
