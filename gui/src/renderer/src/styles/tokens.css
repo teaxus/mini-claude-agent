@@ -14,6 +14,7 @@
   --wv-purple-soft: rgba(138, 43, 226, 0.16);
   --wv-purple-border: rgba(138, 43, 226, 0.53);
   --wv-purple-text: #c9aaff;
+  --wv-purple-glow: 0 0 10px rgba(138, 43, 226, 0.32);
   --wv-cyan-text: #7fe6ff;
 
   /* 背景层级 */
@@ -80,6 +81,7 @@
   --wv-accent-2: #7a5bd0;
   --wv-glow: 0 0 0 2px rgba(56, 182, 214, 0.14);
   --wv-glow-strong: 0 0 8px rgba(56, 182, 214, 0.25);
+  --wv-purple-glow: 0 0 6px rgba(122, 91, 208, 0.22);
   --wv-glass-blur: 4px;
 }
 

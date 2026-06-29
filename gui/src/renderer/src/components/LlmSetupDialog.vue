@@ -104,18 +104,20 @@
               >✓ 可用 · 工具调用:{{ modelTest[m.id].toolSupport ? '支持' : '不支持(只能聊天)'
               }}<span v-if="modelTest[m.id].reply"> · 回复：{{ modelTest[m.id].reply }}</span
               ><span v-if="modelTest[m.id].vision">
-                · 视觉:{{ modelTest[m.id].vision.supported ? '支持' : '不支持' }}</span
+                · 视觉:{{ modelTest[m.id].vision.supported ? '支持' : '不支持'
+                }}<i v-if="modelTest[m.id].vision.error" class="vis-note"> 探测失败：{{ modelTest[m.id].vision.error }}</i
+                ><i v-else-if="modelTest[m.id].vision.sample" class="vis-note"> （答：{{ modelTest[m.id].vision.sample }}）</i></span
               ><span v-if="modelTest[m.id].delegate">{{ delegateSummary(modelTest[m.id].delegate) }}</span></template
             >
             <template v-else>✗ {{ modelTest[m.id].error }}</template>
           </div>
           <div class="mdl-vision">
             <template v-if="m.vision">
-              <span class="vtag on">原生视觉 ✓</span>
+              <span class="vtag on">VL ✓</span>
               <span class="vtag-hint">该模型可直接读图（测试已确认）</span>
             </template>
             <template v-else>
-              <span class="vtag muted">无原生视觉</span>
+              <span class="vtag muted">无 VL</span>
               <el-select
                 :model-value="refValue(m)"
                 size="small"
@@ -624,23 +626,31 @@ async function saveAll() {
   font-size: 11px;
   padding: 1px 7px;
   border-radius: 5px;
+  /* VL（视觉能力）= 紫色身份，区别于通用青色 UI 与「成功」绿。 */
   &.on {
-    color: var(--wv-success);
-    background: rgba(62, 224, 143, 0.12);
-    border: 1px solid rgba(62, 224, 143, 0.3);
+    color: var(--wv-purple-text);
+    background: var(--wv-purple-soft);
+    border: 1px solid var(--wv-purple-border);
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    box-shadow: var(--wv-purple-glow);
   }
   &.muted {
     color: var(--wv-text-dim);
     border: 1px solid var(--wv-border-soft);
   }
   &.vl {
-    color: var(--wv-cyan-text);
-    background: var(--wv-accent-soft);
-    border: 1px solid var(--wv-accent-border);
+    color: var(--wv-purple-text);
+    background: var(--wv-purple-soft);
+    border: 1px solid var(--wv-purple-border);
   }
 }
 .vtag-hint {
   font-size: 11px;
+  color: var(--wv-text-dim);
+}
+.vis-note {
+  font-style: normal;
   color: var(--wv-text-dim);
 }
 .vsel {

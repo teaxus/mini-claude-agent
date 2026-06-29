@@ -986,9 +986,10 @@ function restart(i) {
   letter-spacing: 0.5px;
   padding: 1px 5px;
   border-radius: 5px;
-  color: var(--wv-cyan-text);
-  background: var(--wv-accent-soft);
-  border: 1px solid var(--wv-accent-border);
+  color: var(--wv-purple-text);
+  background: var(--wv-purple-soft);
+  border: 1px solid var(--wv-purple-border);
+  box-shadow: var(--wv-purple-glow);
   cursor: default;
   white-space: nowrap;
 }
