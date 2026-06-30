@@ -98,6 +98,75 @@ describe("createOpenAICompatModel", () => {
     expect(body.tool_choice).toBe("auto");
   });
 
+  test("translates an image block to an OpenAI image_url part (base64 -> data URL)", async () => {
+    const cap: Record<string, unknown> = {};
+    const client = createOpenAICompatModel({
+      apiKey: "sk-x",
+      baseUrl: "https://api.example.com/v1",
+      fetchImpl: mockFetch(cap, { choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }),
+    });
+    const visionReq = {
+      model: "gpt-4o",
+      system: "",
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "what is this?" },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+          ],
+        },
+      ],
+      tools: [],
+    } as unknown as Parameters<ReturnType<typeof createOpenAICompatModel>["complete"]>[0];
+    await client.complete(visionReq);
+    const body = cap.body as { messages: Array<{ role: string; content: unknown }> };
+    // A turn with an image becomes the multimodal array form.
+    expect(body.messages[0]).toEqual({
+      role: "user",
+      content: [
+        { type: "text", text: "what is this?" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
+      ],
+    });
+  });
+
+  test("passes through an image block with a url source unchanged", async () => {
+    const cap: Record<string, unknown> = {};
+    const client = createOpenAICompatModel({
+      apiKey: "sk-x",
+      baseUrl: "https://api.example.com/v1",
+      fetchImpl: mockFetch(cap, { choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }),
+    });
+    const urlReq = {
+      model: "gpt-4o",
+      system: "",
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "url", url: "https://x/y.png" } }] }],
+      tools: [],
+    } as unknown as Parameters<ReturnType<typeof createOpenAICompatModel>["complete"]>[0];
+    await client.complete(urlReq);
+    const body = cap.body as { messages: Array<{ content: unknown }> };
+    expect(body.messages[0].content).toEqual([{ type: "image_url", image_url: { url: "https://x/y.png" } }]);
+  });
+
+  test("a text-only user turn stays a plain string (non-vision endpoints reject arrays)", async () => {
+    const cap: Record<string, unknown> = {};
+    const client = createOpenAICompatModel({
+      apiKey: "sk-x",
+      baseUrl: "https://api.example.com/v1",
+      fetchImpl: mockFetch(cap, { choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }),
+    });
+    const textReq = {
+      model: "gpt-4o",
+      system: "",
+      messages: [{ role: "user", content: [{ type: "text", text: "just text" }] }],
+      tools: [],
+    } as unknown as Parameters<ReturnType<typeof createOpenAICompatModel>["complete"]>[0];
+    await client.complete(textReq);
+    const body = cap.body as { messages: Array<{ content: unknown }> };
+    expect(body.messages[0].content).toBe("just text");
+  });
+
   test("parses response text + tool_use + usage", async () => {
     const cap: Record<string, unknown> = {};
     const client = createOpenAICompatModel({

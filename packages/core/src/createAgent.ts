@@ -3,7 +3,9 @@ import { dispatchToolUse } from "./dispatch.ts";
 import type {
   Agent,
   AgentConfig,
+  AgentEvent,
   ContentBlock,
+  ImageBlock,
   Message,
   ModelClient,
   RunResult,
@@ -44,6 +46,7 @@ function makeSpawn(
   client: ModelClient,
   parentModel: string,
   subagents: Record<string, SubagentConfig> | undefined,
+  onEvent?: (e: AgentEvent) => void,
 ): ToolContext["spawn"] | undefined {
   if (!subagents || Object.keys(subagents).length === 0) return undefined;
 
@@ -52,12 +55,36 @@ function makeSpawn(
     if (!cfg) {
       return `Error: unknown subagent_type "${subagentType}".`;
     }
+    // Bubble the subagent's activity up to the parent's onEvent so callers can
+    // observe — and surface in a UI — what a dispatched subagent actually did.
+    // Tool events are prefixed with `subagentType▸`; the subagent's assistant
+    // text and streaming deltas are forwarded as-is so its step-by-step work is
+    // visible in the chat (transparency), rather than collapsing to an opaque
+    // single Task result. `done` is not forwarded (the parent owns the lifecycle).
+    const childOnEvent = onEvent
+      ? (e: AgentEvent) => {
+          if (e.type === "tool_use") {
+            onEvent({ type: "tool_use", name: `${subagentType}▸${e.name}`, input: e.input });
+          } else if (e.type === "tool_result") {
+            onEvent({ type: "tool_result", name: `${subagentType}▸${e.name}`, output: e.output, isError: e.isError });
+          } else if (e.type === "assistant") {
+            onEvent({ type: "assistant", content: e.content });
+          } else if (e.type === "text_delta") {
+            onEvent({ type: "text_delta", text: e.text });
+          } else if (e.type === "usage") {
+            // Subagent token usage counts toward the same shared key — bubble it
+            // up so the live token meter includes subagent consumption too.
+            onEvent({ type: "usage", inputTokens: e.inputTokens, outputTokens: e.outputTokens });
+          }
+        }
+      : undefined;
     const child = createAgent({
       client,
       model: cfg.model ?? parentModel,
       systemPrompt: cfg.systemPrompt,
       tools: cfg.tools,
       maxSteps: cfg.maxSteps,
+      onEvent: childOnEvent,
       // Subagents do not recursively expose the registry by default.
     });
     const result = await child.run(prompt);
@@ -82,18 +109,24 @@ export function createAgent(config: AgentConfig): Agent {
 
   async function run(
     input: string,
-    opts?: { signal?: AbortSignal; history?: Message[] },
+    opts?: { signal?: AbortSignal; history?: Message[]; images?: ImageBlock[] },
   ): Promise<RunResult> {
     const signal = opts?.signal;
+
+    // Build the new user turn: the text prompt plus any attached images. Images
+    // ride in the same content array (multimodal) so a vision-capable model sees
+    // them directly — no separate OCR/describe pass needed on the host side.
+    const userContent: ContentBlock[] = [{ type: "text", text: input }];
+    if (opts?.images?.length) userContent.push(...opts.images);
 
     // Seed the conversation with prior history (if any), then append the new
     // user turn. Without history this is identical to the single-shot path,
     // so the change is fully backward-compatible.
     let messages: Message[] = (opts?.history ? [...opts.history] : []).concat([
-      { role: "user", content: [{ type: "text", text: input }] },
+      { role: "user", content: userContent },
     ]);
 
-    const spawn = makeSpawn(client, model, subagents);
+    const spawn = makeSpawn(client, model, subagents, onEvent);
 
     let steps = 0;
     let lastText = "";
@@ -122,6 +155,13 @@ export function createAgent(config: AgentConfig): Agent {
       if (response.usage) {
         usage.inputTokens += response.usage.inputTokens;
         usage.outputTokens += response.usage.outputTokens;
+        // Emit this turn's usage delta so callers can update a live token meter
+        // as the (possibly many-step) run progresses, not only at the very end.
+        onEvent?.({
+          type: "usage",
+          inputTokens: response.usage.inputTokens,
+          outputTokens: response.usage.outputTokens,
+        });
       }
 
       const assistantContent = response.content;

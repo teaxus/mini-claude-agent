@@ -15,6 +15,24 @@ export interface TextBlock {
   text: string;
 }
 
+/**
+ * An image input block (multimodal / vision). The shape mirrors the Anthropic
+ * Messages API on purpose: adapters that already pass core messages straight
+ * through (model-anthropic) need zero translation, while model-openai maps it
+ * to an OpenAI `image_url` content part. `base64` is universally supported;
+ * `url` works on providers that fetch the image by URL.
+ *
+ * Build one from a data URL or raw bytes and put it in a user turn's `content`
+ * (or pass via `Agent.run(..., { images })`). This is the framework-native way
+ * to send images — hosts should NOT hand-roll a separate vision/OCR path.
+ */
+export interface ImageBlock {
+  type: "image";
+  source:
+    | { type: "base64"; media_type: string; data: string }
+    | { type: "url"; url: string };
+}
+
 export interface ToolUseBlock {
   type: "tool_use";
   id: string;
@@ -29,7 +47,7 @@ export interface ToolResultBlock {
   is_error?: boolean;
 }
 
-export type ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock;
+export type ContentBlock = TextBlock | ImageBlock | ToolUseBlock | ToolResultBlock;
 
 export interface Message {
   role: Role;
@@ -125,6 +143,10 @@ export type AgentEvent =
   | { type: "text_delta"; text: string }
   | { type: "tool_use"; name: string; input: unknown }
   | { type: "tool_result"; name: string; output: string; isError: boolean }
+  // Per-turn token usage (the delta for THIS model turn), emitted right after
+  // each model response so callers can update a usage display live rather than
+  // only once at the end. Subagent turns bubble up too (shared key/client).
+  | { type: "usage"; inputTokens: number; outputTokens: number }
   | { type: "done"; text: string };
 
 export interface AgentConfig {
@@ -168,6 +190,6 @@ export interface RunResult {
 export interface Agent {
   run(
     input: string,
-    opts?: { signal?: AbortSignal; history?: Message[] },
+    opts?: { signal?: AbortSignal; history?: Message[]; images?: ImageBlock[] },
   ): Promise<RunResult>;
 }

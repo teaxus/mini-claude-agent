@@ -165,6 +165,16 @@ function main(): void {
       copyTree(from, join(opts.target, VENDOR_DIRNAME, pkg), PKG_SKIP);
       console.log(`    ✓ @mca/${pkg}`);
     }
+    // 内联包的 tsconfig 都 `extends "../../tsconfig.base.json"`（从
+    // mca-packages/<pkg>/ 往上两级 = 目标根）。GUI 模版本身不含该 base 文件，
+    // 若不一并拷过去，`bun run build` 会因找不到 base 而 TS 报错（vendor 模式专属坑）。
+    const tsBaseFrom = join(REPO_ROOT, "tsconfig.base.json");
+    if (existsSync(tsBaseFrom)) {
+      cpSync(tsBaseFrom, join(opts.target, "tsconfig.base.json"));
+      console.log(`    ✓ tsconfig.base.json（内联包 extends 的基准）`);
+    } else {
+      console.warn(`  ! 未找到 ${tsBaseFrom}，内联包的 tsconfig extends 可能在目标处失效`);
+    }
     rewrite(viteConfig, [[ORIGINAL_PKG_ROOT, `const PKG_ROOT = resolve(__dirname, '${VENDOR_DIRNAME}')`]]);
   }
 

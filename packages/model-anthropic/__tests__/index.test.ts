@@ -83,6 +83,24 @@ describe("createAnthropicModel — direct connection", () => {
     expect(body.tools[0].inputSchema).toBeUndefined();
   });
 
+  test("passes image content blocks through unchanged (Anthropic-native shape)", async () => {
+    const { fetchImpl, calls } = makeMockFetch(OK_BODY);
+    const client = createAnthropicModel({ apiKey: "sk-test", fetchImpl });
+
+    const imageMsg = {
+      role: "user" as const,
+      content: [
+        { type: "image" as const, source: { type: "base64" as const, media_type: "image/png", data: "AAAA" } },
+        { type: "text" as const, text: "what is this?" },
+      ],
+    };
+    await client.complete(baseRequest({ messages: [imageMsg] }));
+
+    // core's ImageBlock IS the Anthropic image shape, so no translation needed.
+    const body = JSON.parse(calls[0]!.init.body as string);
+    expect(body.messages).toEqual([imageMsg]);
+  });
+
   test("sends x-api-key, anthropic-version, content-type and hits /v1/messages", async () => {
     const { fetchImpl, calls } = makeMockFetch(OK_BODY);
     const client = createAnthropicModel({ apiKey: "sk-test", fetchImpl });

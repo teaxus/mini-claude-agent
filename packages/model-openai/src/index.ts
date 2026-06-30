@@ -10,6 +10,7 @@
 
 import type {
   ContentBlock,
+  ImageBlock,
   Message,
   ModelClient,
   ModelRequest,
@@ -53,11 +54,22 @@ interface OpenAIToolCall {
   type: "function";
   function: { name: string; arguments: string };
 }
+// A user message can be a plain string (text-only) or an array of multimodal
+// parts (when an image is present) — the OpenAI vision content format.
+type OpenAIContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
 interface OpenAIMessage {
   role: "system" | "user" | "assistant" | "tool";
-  content: string | null;
+  content: string | OpenAIContentPart[] | null;
   tool_calls?: OpenAIToolCall[];
   tool_call_id?: string;
+}
+
+/** core ImageBlock (Anthropic shape) -> the `url` field of an OpenAI image part. */
+function imageUrlFromBlock(b: ImageBlock): string {
+  const s = b.source;
+  return s.type === "base64" ? `data:${s.media_type};base64,${s.data}` : s.url;
 }
 interface OpenAIResponseBody {
   choices?: Array<{
@@ -114,8 +126,8 @@ function toOpenAIMessages(system: string, messages: Message[]): OpenAIMessage[] 
       if (toolCalls.length) m.tool_calls = toolCalls;
       out.push(m);
     } else {
-      // user turn: tool_result blocks -> tool messages; text blocks -> a user message
-      const texts: string[] = [];
+      // user turn: tool_result blocks -> tool messages; text/image blocks -> a user message
+      const parts: OpenAIContentPart[] = [];
       for (const b of blocks) {
         if (b.type === "tool_result") {
           out.push({
@@ -124,10 +136,21 @@ function toOpenAIMessages(system: string, messages: Message[]): OpenAIMessage[] 
             content: String(b.content ?? ""),
           });
         } else if (b.type === "text") {
-          texts.push(b.text);
+          parts.push({ type: "text", text: b.text });
+        } else if (b.type === "image") {
+          parts.push({ type: "image_url", image_url: { url: imageUrlFromBlock(b) } });
         }
       }
-      if (texts.length) out.push({ role: "user", content: texts.join("\n") });
+      if (parts.length) {
+        // Keep text-only turns as a plain string: it's the simplest payload and
+        // some non-vision OpenAI-compatible endpoints reject the array form.
+        // Switch to the multimodal array only when an image is actually present.
+        const hasImage = parts.some((p) => p.type === "image_url");
+        const content: string | OpenAIContentPart[] = hasImage
+          ? parts
+          : parts.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+        out.push({ role: "user", content });
+      }
     }
   }
   return out;

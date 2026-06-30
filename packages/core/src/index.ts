@@ -6,6 +6,7 @@ export type {
   AgentConfig,
   AgentEvent,
   ContentBlock,
+  ImageBlock,
   Message,
   ModelClient,
   ModelRequest,

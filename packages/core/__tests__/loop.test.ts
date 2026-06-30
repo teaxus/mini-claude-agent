@@ -358,3 +358,78 @@ describe("Task tool + subagents", () => {
     );
   });
 });
+
+describe("multimodal images + host observability", () => {
+  test("run(..., { images }) attaches image blocks to the first user turn", async () => {
+    const client = new MockModelClient([
+      { content: [{ type: "text", text: "i see a red square" }], stopReason: "end_turn" },
+    ]);
+    const agent = createAgent({ client, model: "mock-model", tools: [] });
+
+    const img = {
+      type: "image" as const,
+      source: { type: "base64" as const, media_type: "image/png", data: "AAAA" },
+    };
+    await agent.run("what is this?", { images: [img] });
+
+    // The image rides in the same content array as the text prompt, so a
+    // vision model sees it directly (no separate describe/OCR pass on the host).
+    // (The loop mutates its messages array in place, so assert on the user turn
+    // at its stable index 0 rather than the end.)
+    const firstTurn = client.requests[0]?.messages[0];
+    expect(firstTurn?.role).toBe("user");
+    expect(firstTurn?.content).toEqual([{ type: "text", text: "what is this?" }, img]);
+  });
+
+  test("emits a per-turn usage event for each model turn (for a live token meter)", async () => {
+    const client = new MockModelClient([
+      { content: [{ type: "tool_use", id: "t1", name: "noop", input: {} }], stopReason: "tool_use", usage: { inputTokens: 10, outputTokens: 5 } },
+      { content: [{ type: "text", text: "done" }], stopReason: "end_turn", usage: { inputTokens: 20, outputTokens: 7 } },
+    ]);
+    const noop = defineTool({
+      name: "noop",
+      description: "does nothing",
+      inputSchema: { type: "object", properties: {} },
+    }).implement(() => "ok");
+
+    const events: AgentEvent[] = [];
+    const agent = createAgent({ client, model: "mock-model", tools: [noop], onEvent: (e) => events.push(e) });
+    await agent.run("go");
+
+    expect(events.filter((e) => e.type === "usage")).toEqual([
+      { type: "usage", inputTokens: 10, outputTokens: 5 },
+      { type: "usage", inputTokens: 20, outputTokens: 7 },
+    ]);
+  });
+
+  test("subagent activity bubbles to the parent onEvent with a `subagentType▸` prefix", async () => {
+    // Shared queue consumed in call order: parent(1) -> child(2) -> child(3) -> parent(4).
+    const client = new MockModelClient([
+      { content: [{ type: "tool_use", id: "tu_task", name: "Task", input: { description: "d", subagent_type: "researcher", prompt: "p" } }], stopReason: "tool_use" },
+      { content: [{ type: "tool_use", id: "c1", name: "echo", input: { value: "x" } }], stopReason: "tool_use", usage: { inputTokens: 3, outputTokens: 1 } },
+      { content: [{ type: "text", text: "child done" }], stopReason: "end_turn" },
+      { content: [{ type: "text", text: "parent done" }], stopReason: "end_turn" },
+    ]);
+    const echo = defineTool({
+      name: "echo",
+      description: "echoes",
+      inputSchema: { type: "object", properties: { value: { type: "string" } } },
+    }).implement(() => "ok");
+
+    const events: AgentEvent[] = [];
+    const agent = createAgent({
+      client,
+      model: "mock-model",
+      tools: [createTaskTool(), echo],
+      subagents: { researcher: { systemPrompt: "you research", tools: [echo] } },
+      onEvent: (e) => events.push(e),
+    });
+    await agent.run("delegate");
+
+    // The child's tool calls surface under a prefixed name (transparency in a UI).
+    expect(events.some((e) => e.type === "tool_use" && e.name === "researcher▸echo")).toBe(true);
+    expect(events.some((e) => e.type === "tool_result" && e.name === "researcher▸echo")).toBe(true);
+    // The child's token usage bubbles up too, so the meter includes subagents.
+    expect(events.some((e) => e.type === "usage" && e.inputTokens === 3)).toBe(true);
+  });
+});
