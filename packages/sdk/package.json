@@ -1,6 +1,7 @@
 {
   "name": "mcagent",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Mini Claude Code — a small, portable agent SDK: core loop + model adapters (Anthropic / OpenAI-compatible) + prompts + Node tools. Bundled, zero runtime deps.",
   "keywords": ["agent", "llm", "claude", "anthropic", "openai", "tool-use", "ai"],

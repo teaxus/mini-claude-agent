@@ -96,3 +96,7 @@ bun run examples/node-real.ts
 ```bash
 bun test
 ```
+
+## License
+
+[Apache-2.0](./LICENSE)
